@@ -1,3 +1,4 @@
+import { chooseMonth, expectMonth } from "./filters";
 import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import type { DatasetShard, Manifest } from "../src/types";
@@ -25,7 +26,7 @@ for (const failure of ["unavailable", "invalid"] as const) {
     await expect(page.getByRole("alert")).toContainText(failure === "unavailable" ? "503" : "数据校验失败");
     await page.getByRole("button", { name: "重新加载数据" }).click();
     await expect(page.locator(".city-matrix-cell")).toHaveCount(70);
-    await expect(page.getByRole("combobox", { name: "概览月份" })).toHaveValue("2026-07");
+    await expectMonth(page, "概览月份", "2026-07");
     expect(attempts).toBe(2);
     expect(documents).toBe(1);
   });
@@ -39,7 +40,7 @@ test("retries the overview shard and changes month and source without refetching
   await page.goto("/?view=resale-all-mom&period=2026-07");
   await page.getByRole("button", { name: "重新加载数据" }).click();
   await expect(page.locator(".city-matrix-cell")).toHaveCount(70);
-  await page.getByRole("combobox", { name: "概览月份" }).selectOption("2026-06");
+  await chooseMonth(page, "概览月份", "2026-06");
   await expect(page.locator(".summary-context a")).toHaveAttribute("href", shard.sources[shard.periods.indexOf("2026-06")]!.url);
   await expect(page).toHaveURL(/period=2026-06/);
   expect(attempts).toBe(2);
@@ -70,7 +71,7 @@ test("recovers a rejected city shard while retaining the other five and limiting
   await expect(snapshot.locator(".snapshot-value")).toHaveCount(6);
   expect(await snapshot.locator(".snapshot-value").allTextContents()).toEqual(expect.arrayContaining(values));
   await expect(snapshot.getByRole("alert")).toHaveCount(0);
-  await expect(page.getByRole("combobox", { name: "当月表现月份" })).toHaveValue("2026-08");
+  await expectMonth(page, "当月表现月份", "2026-08");
   expect([...counts.values()].sort()).toEqual([1, 1, 1, 1, 1, 2]);
   expect(maximum).toBe(3);
 });

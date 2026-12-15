@@ -1,3 +1,4 @@
+import { expectFilters, expectMonth } from "./filters";
 import { readFile } from "node:fs/promises";
 
 import { expect, test, type Locator, type Page } from "@playwright/test";
@@ -100,8 +101,8 @@ test("defaults to the latest published month", async ({ page }) => {
   const response = await page.request.get("/data/manifest.json");
   expect(response.ok()).toBe(true);
   const manifest = await response.json();
-  await expect(page.locator(".section-title-meta").first()).toHaveText("二手住宅 · 环比");
-  await expect(page.getByRole("combobox", { name: "概览月份" })).toHaveValue(manifest.periodRange[1]);
+  await expectFilters(page, "二手住宅", "环比");
+  await expectMonth(page, "概览月份", manifest.periodRange[1]);
   await expect(page.locator(".summary-item").first()).toContainText("70/70");
   await expect(page.locator(".chart-canvas svg")).toHaveCount(4);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
@@ -114,8 +115,8 @@ test("renders the July 2026 dashboard without horizontal overflow", async ({ pag
   await expect(page.locator(".summary-item").nth(0)).toContainText("70/70");
   await expect(page.locator(".summary-item").last()).toContainText(/\[-?\d+\.\d%, \+?\d+\.\d%\]/);
   await expect(page.locator(".section-title")).toHaveText("价格概览");
-  await expect(page.locator(".section-title-meta").first()).toHaveText("二手住宅 · 环比");
-  await expect(page.getByRole("combobox", { name: "概览月份" })).toHaveValue("2026-07");
+  await expectFilters(page, "二手住宅", "环比");
+  await expectMonth(page, "概览月份", "2026-07");
   await expect(page.getByRole("button", { name: /下载.*CSV/ })).toHaveCount(0);
   await expect(page.locator(".chart-canvas")).toHaveCount(4);
   await expect(page.locator(".dashboard-section")).toHaveCount(1);
@@ -250,10 +251,9 @@ test("keeps full-history year labels separated on narrow mobile charts", async (
 });
 
 test("updates filters without a document reload", async ({ page }) => {
-  await page.locator(".filter-toggle").click();
   const navigationCount = await page.evaluate(() => performance.getEntriesByType("navigation").length);
-  await page.locator(".filter-list label").nth(1).locator("select").selectOption({ label: "新建商品住宅" });
-  await expect(page.locator(".section-title-meta").first()).toContainText("新建商品住宅");
+  await page.locator(".section-heading").getByLabel("住宅类型").selectOption("新建商品住宅");
+  await expect(page.locator(".section-heading").getByLabel("住宅类型")).toHaveValue("新建商品住宅");
   await expect(page).toHaveURL(/view=new-all-mom/);
   expect(await page.evaluate(() => performance.getEntriesByType("navigation").length)).toBe(navigationCount);
 });
@@ -295,59 +295,30 @@ test("mobile summary uses four columns", async ({ page }, testInfo) => {
   expect(boxes[4]?.y).toBeGreaterThan(boxes[0]?.y ?? 0);
 });
 
-test("filter drawer overlays the dashboard and restores defaults", async ({ page }, testInfo) => {
-  const mainBefore = await page.locator(".app-main").boundingBox();
-  await page.locator(".filter-toggle").click();
-  const drawer = page.locator(".filter-drawer");
-  await expect(drawer).toHaveClass(/is-open/);
-  await expect(drawer).toHaveAttribute("aria-hidden", "false");
-  expect(await page.evaluate(() => document.body.style.overflow)).toBe("hidden");
-
-  await expect.poll(async () => {
-    const box = await drawer.boundingBox();
-    const edge = testInfo.project.name === "mobile" ? page.viewportSize()!.width
-      : await page.locator(".app-header-inner").evaluate((header) => header.getBoundingClientRect().right);
-    return box ? Math.abs(box.x + box.width - edge) : Number.POSITIVE_INFINITY;
-  }).toBeLessThanOrEqual(1);
-  const drawerBox = await drawer.boundingBox();
-  const mainAfter = await page.locator(".app-main").boundingBox();
-  expect(drawerBox).not.toBeNull();
-  expect(Math.abs((mainAfter?.x ?? -1) - (mainBefore?.x ?? 0))).toBeLessThanOrEqual(1);
-  expect((await page.locator(".app-header").boundingBox())?.x).toBe(0);
-  await expect(drawer.locator(".filter-select > svg")).toHaveCount(4);
-  if (testInfo.project.name === "mobile") {
-    expect(drawerBox!.width).toBeCloseTo(page.viewportSize()!.width, 0);
-    await expect.poll(async () => {
-      const box = (await drawer.boundingBox())!;
-      return Math.abs(box.y + box.height - page.viewportSize()!.height);
-    }).toBeLessThanOrEqual(1);
-  } else {
-    expect(drawerBox!.height).toBeLessThan(page.viewportSize()!.height * 0.75);
-  }
-
-  const closeButton = drawer.getByRole("button", { name: "关闭筛选" });
-  await closeButton.focus();
-  await page.keyboard.press("Shift+Tab");
-  await expect(drawer.getByRole("button", { name: "完成" })).toBeFocused();
-  await page.keyboard.press("Tab");
-  await expect(closeButton).toBeFocused();
-
-  await drawer.locator(".filter-list label").nth(1).locator("select").selectOption({ label: "新建商品住宅" });
-  await expect(page.locator(".section-title-meta").first()).toContainText("新建商品住宅");
-  await expect(page.locator(".filter-count")).toHaveAttribute("aria-label", "1 项非默认筛选");
-  await drawer.getByRole("button", { name: "恢复默认" }).click();
-  await expect(page.locator(".section-title-meta").first()).toContainText("二手住宅");
-  await expect(page.locator(".filter-count")).toHaveCount(0);
-
-  await page.screenshot({ path: `/tmp/house-v4-filter-drawer-${testInfo.project.name}.png`, fullPage: false });
-  await drawer.getByRole("button", { name: "完成" }).click();
-  await expect(drawer).toHaveAttribute("aria-hidden", "true");
-  expect(await page.evaluate(() => document.body.style.overflow)).toBe("");
-
-  await page.locator(".filter-toggle").click();
+test("heading menu supports keyboard selection, cancel and a contextual reset", async ({ page }) => {
+  const heading = page.locator(".section-heading");
+  const reset = heading.getByRole("button", { name: "恢复默认筛选" });
+  const house = heading.getByLabel("住宅类型");
+  await expect(page.locator(".header-tools button")).toHaveCount(1);
+  await expect(page.locator(".search-toggle")).toBeVisible();
+  await expect(reset).toHaveCount(0);
+  const before = await heading.boundingBox();
+  await house.click();
+  await expect(house.locator("option:checked")).toHaveText("二手住宅");
+  await page.keyboard.press("ArrowUp");
   await page.keyboard.press("Escape");
-  await expect(drawer).toHaveAttribute("aria-hidden", "true");
-  await expect(page.locator(".filter-toggle")).toBeFocused();
+  await expect(house).toHaveValue("二手住宅");
+  await expect(reset).toHaveCount(0);
+  await house.click();
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Enter");
+  await expect(house).toHaveValue("新建商品住宅");
+  await expect(reset).toBeVisible();
+  await reset.click();
+  await expectFilters(page, "二手住宅", "环比");
+  await expect(house).toBeFocused();
+  await expect(reset).toHaveCount(0);
+  expect(await heading.boundingBox()).toEqual(before);
 });
 
 test("chart download and fullscreen controls work", async ({ page }, testInfo) => {

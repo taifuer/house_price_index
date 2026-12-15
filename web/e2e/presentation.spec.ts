@@ -1,3 +1,4 @@
+import { chooseMonth } from "./filters";
 import { expect, test } from "@playwright/test";
 import type { DatasetShard, Manifest } from "../src/types";
 import { formatPct, roundOne } from "../src/lib/format";
@@ -14,10 +15,8 @@ test("city matrix stays chart-only and follows monthly filters", async ({ page }
   const descriptor = manifest.datasets.find((dataset) => dataset.id === "new-all-mom")!;
   const shard = await (await page.request.get(`/data/${descriptor.path}`)).json() as DatasetShard;
   for (const period of ["2026-08", "2026-07"]) {
-    await page.locator(".filter-toggle").click();
-    await page.locator(".filter-list label").nth(1).locator("select").selectOption({ label: "新建商品住宅" });
-    await page.locator(".filter-list label").nth(0).locator("select").selectOption(period);
-    await page.getByRole("button", { name: "完成", exact: true }).click();
+    await page.getByLabel("住宅类型", { exact: true }).selectOption("新建商品住宅");
+    await chooseMonth(page, "概览月份", period);
     const values = shard.values[shard.periods.indexOf(period)]!;
     const orderedValues = ["一线", "二线", "三线"].flatMap((tier) => manifest.cities.flatMap((city, index) => city.tier === tier ? [values[index]] : []));
     await expect(overview.locator(".city-matrix-cell > strong")).toHaveText(orderedValues.map((value) => value == null ? "—" : formatPct(roundOne(value - 100))));
@@ -52,7 +51,7 @@ test("dropdowns use consistent typography with one shared historical toolbar", a
   await expect(page.locator(".city-trend-chart .chart-canvas svg")).toBeVisible();
   for (const width of [320, 390, 768, 1440]) {
     await page.setViewportSize({ width, height: 900 });
-    const styles = await page.locator(".app-main .filter-select-field select").evaluateAll((selects) => selects.map((select) => {
+    const styles = await page.locator(".app-main .filter-select-field :is(select, .month-trigger)").evaluateAll((selects) => selects.map((select) => {
       const style = getComputedStyle(select);
       return [style.fontSize, style.fontWeight, style.lineHeight, style.height, style.borderRadius, style.padding];
     }));
@@ -60,7 +59,7 @@ test("dropdowns use consistent typography with one shared historical toolbar", a
     for (const style of styles) expect(style).toEqual(styles[0]);
     expect(styles[0]!.slice(0, 2)).toEqual(["13px", "400"]);
     expect(styles[0]![3]).toBe("44px");
-    await expect(page.locator(".month-select select")).toHaveCSS("height", "40px");
+    await expect(page.locator(".filter-select-inline.month-select .month-trigger")).toHaveCSS("height", "40px");
     await expect(page.locator(".filter-select-compact select")).toHaveCSS("height", "40px");
     for (const label of await page.locator(".city-history-filters label > span:first-child").all()) {
       await expect(label).toHaveCSS("font-size", "13px");
@@ -75,12 +74,9 @@ test("dropdowns use consistent typography with one shared historical toolbar", a
     expect(heading.y).toBeGreaterThanOrEqual(controls.y + controls.height);
     expect(Math.abs(controls.x - heading.x)).toBeLessThanOrEqual(1);
     await expect(page.locator(".app-main .city-picker")).toHaveCount(1);
-    await page.locator(".filter-toggle").click();
-    const area = page.locator(".filter-list select");
+    const area = page.getByLabel("面积段", { exact: true });
     await expect(area).toHaveCSS("font-size", "13px");
-    await expect(area).toHaveCSS("height", "44px");
-    await page.getByRole("button", { name: "完成", exact: true }).click();
-    await expect(page.locator(".filter-drawer")).toBeHidden();
+    await expect(area).toHaveCSS("height", "40px");
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
     if (width === 390 || width === 1440) {
       await page.screenshot({ path: `/tmp/house-refined-city-${width}-${testInfo.project.name}.png`, fullPage: true });
@@ -95,7 +91,7 @@ test("all task views share compact and field control sizes at narrow and desktop
     for (const [section, count] of [["月度概览", 1], ["历史趋势", 4], ["城市看板", 1]] as const) {
       await page.getByRole("navigation").getByRole("link", { name: section, exact: true }).click();
       await expect(page.locator(".app-main .segmented")).toHaveCount(count);
-      const controls = await page.locator(".app-main .segmented, .app-main .filter-select select").evaluateAll((elements) => elements.map((element) => ({
+      const controls = await page.locator(".app-main .segmented, .app-main .filter-select :is(select, .month-trigger)").evaluateAll((elements) => elements.map((element) => ({
         height: element.getBoundingClientRect().height,
         overflow: element.scrollWidth - element.clientWidth,
         field: element.parentElement?.classList.contains("filter-select-field"),
@@ -108,10 +104,16 @@ test("all task views share compact and field control sizes at narrow and desktop
         button.scrollWidth > button.clientWidth + 1 || button.scrollHeight > button.clientHeight + 1,
       ).map((button) => button.textContent));
       expect(clippedLabels).toEqual([]);
-      const controlFonts = await page.locator(".app-main .segmented button, .app-main .filter-select select").evaluateAll((elements) =>
-        elements.map((element) => [getComputedStyle(element).fontSize, getComputedStyle(element).lineHeight]),
+      const controlFonts = await page.locator(".app-main .segmented button, .app-main .filter-select :is(select, .month-trigger)").evaluateAll((elements) =>
+        elements.map((element) => ({
+          size: getComputedStyle(element).fontSize, lineHeight: getComputedStyle(element).lineHeight,
+          headingMonth: element.matches(".section-heading .month-trigger"),
+        })),
       );
-      expect(controlFonts.every(([size, height]) => size === "13px" && height === "20px")).toBe(true);
+      for (const { size, lineHeight, headingMonth } of controlFonts) {
+        expect(size).toBe(headingMonth && width < 768 ? "14px" : "13px");
+        expect(lineHeight).toBe("20px");
+      }
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
     }
   }
@@ -155,27 +157,44 @@ test("footer uses equal separator gaps and centered mobile lines without overflo
   await expect(page.locator(".interval-index-chart .chart-canvas svg")).toBeVisible();
   const footer = page.locator(".app-footer");
   await expect(footer.locator(".footer-source")).toHaveText("数据来源于 国家统计局，以官方发布为准");
-  await expect(footer.getByRole("link", { name: "House Price Index", exact: true })).toHaveCSS("font-weight", "600");
+  const home = footer.getByRole("link", { name: "House Price Index", exact: true });
+  await expect(home).toHaveCSS("font-weight", "600");
+  await expect(home).toHaveAttribute("href", "/");
+  const github = footer.getByRole("link", { name: "GitHub 开源仓库" });
+  await expect(github).toHaveAttribute("href", "https://github.com/taifuer/house_price_index");
+  await expect(github).toHaveAttribute("target", "_blank");
+  await expect(github.locator("img")).toHaveJSProperty("naturalWidth", 16);
   await expect(footer.getByRole("link", { name: "国家统计局", exact: true })).toHaveAttribute("href", "https://www.stats.gov.cn/");
+  const notesButton = footer.getByRole("button", { name: "数据说明", exact: true });
+  await expect(notesButton).toHaveText("");
+  await expect(notesButton.locator("svg")).toBeVisible();
+  const separator = footer.locator(".footer-separator");
+  await expect(separator).toHaveCount(1);
   for (const width of [320, 390, 768, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await footer.scrollIntoViewIfNeeded();
     const copyright = (await footer.locator(".footer-copyright").boundingBox())!;
     const source = (await footer.locator(".footer-source").boundingBox())!;
+    const attribution = (await footer.locator(".footer-attribution").boundingBox())!;
+    const notes = (await notesButton.boundingBox())!;
+    expect(notes.x).toBeGreaterThanOrEqual(source.x + source.width);
+    expect(notes.x + notes.width).toBeLessThanOrEqual(width);
+    expect(notes.y + notes.height / 2).toBeCloseTo(source.y + source.height / 2, 1);
     if (width < 768) {
       await expect(footer).toHaveCSS("font-size", "12px");
       await expect(footer).toHaveCSS("line-height", "20px");
       await expect(footer).toHaveCSS("border-top-width", "0px");
       await expect(footer).toHaveCSS("position", "static");
-      await expect(footer.locator(".footer-separator")).toBeHidden();
+      await expect(separator).toBeHidden();
       expect(Math.abs(copyright.x + copyright.width / 2 - width / 2)).toBeLessThanOrEqual(1);
-      expect(Math.abs(source.x + source.width / 2 - width / 2)).toBeLessThanOrEqual(1);
+      expect(Math.abs(attribution.x + attribution.width / 2 - width / 2)).toBeLessThanOrEqual(1);
       expect(source.y).toBeGreaterThanOrEqual(copyright.y + copyright.height);
+      expect(source.height).toBe(20);
     } else {
       await expect(footer).toHaveCSS("font-size", "13px");
-      const separator = (await footer.locator(".footer-separator").boundingBox())!;
-      expect(separator.x - copyright.x - copyright.width).toBeCloseTo(8, 1);
-      expect(source.x - separator.x - separator.width).toBeCloseTo(8, 1);
+      const divider = (await separator.boundingBox())!;
+      expect(divider.x - copyright.x - copyright.width).toBeCloseTo(8, 1);
+      expect(source.x - divider.x - divider.width).toBeCloseTo(8, 1);
       expect(Math.abs(copyright.y - source.y)).toBeLessThanOrEqual(1);
     }
     expect(source.x).toBeGreaterThanOrEqual(16);

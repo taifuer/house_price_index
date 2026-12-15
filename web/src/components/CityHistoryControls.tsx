@@ -1,7 +1,8 @@
 import { CityPicker } from "./CityPicker";
 import { FilterSelect } from "./FilterSelect";
 import { Segmented } from "./Segmented";
-import { completeMonths, formatPeriod } from "../lib/format";
+import { completeMonths } from "../lib/format";
+import { MonthSelect } from "./MonthSelect";
 import { intervalStartForRange, MAX_INTERVAL_CITIES, type IntervalSelection } from "../lib/intervalIndex";
 import type { DatasetDescriptor, Manifest, TrendRange } from "../types";
 
@@ -30,12 +31,14 @@ export function CityHistoryControls({ manifest, descriptor, primaryCity, selecti
       </label>
       <div className="interval-range-controls">
         <div className="interval-controls">
-          <label><span>起始月份</span><FilterSelect aria-label="起始月份" value={selection.start} onChange={(event) => onChange({ ...selection, start: event.target.value })}>
-            {periods.map((period) => <option key={period} value={period} disabled={period > selection.end}>{formatPeriod(period)}</option>)}
-          </FilterSelect></label>
-          <label><span>结束月份</span><FilterSelect aria-label="结束月份" value={selection.end} onChange={(event) => onChange({ ...selection, end: event.target.value })}>
-            {periods.map((period) => <option key={period} value={period} disabled={period < selection.start}>{formatPeriod(period)}</option>)}
-          </FilterSelect></label>
+          <label><span>起始月份</span>
+            <MonthSelect variant="field" label="起始月份" value={selection.start} periods={periods.filter((p) => p <= selection.end)}
+              onChange={(start) => onChange({ ...selection, start })} />
+          </label>
+          <label><span>结束月份</span>
+            <MonthSelect variant="field" label="结束月份" value={selection.end} periods={periods.filter((p) => p >= selection.start)}
+              onChange={(end) => onChange({ ...selection, end })} />
+          </label>
         </div>
         <Segmented<TrendRange | ""> label="城市历史时间范围" value={active} options={ranges}
           onChange={(range) => { if (range) onChange({ ...selection, start: intervalStartForRange(periods[0]!, selection.end, range) }); }} />

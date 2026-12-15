@@ -1,3 +1,4 @@
+import { expectFilters, expectMonth } from "./filters";
 import { expect, test } from "@playwright/test";
 import type { Manifest } from "../src/types";
 
@@ -22,13 +23,9 @@ test("task navigation retains filters, supports history and mounts only the acti
   await expect(nav.getByRole("link", { name: "历史趋势" })).toHaveAttribute("aria-current", "page");
   await expect(page.locator(".city-overview, .city-trend-chart")).toHaveCount(0);
   await expect(page.locator(".chart-canvas")).toHaveCount(2);
-  await expect(page.locator(".section-title-meta")).toHaveText("新建商品住宅 · 环比");
+  await expectFilters(page, "新建商品住宅", "环比");
   await expect(page.locator(".heatmap-chart svg text").filter({ hasText: new RegExp(`^${manifest.periodRange[1]}$`) })).toHaveCount(2);
-  await page.locator(".filter-toggle").click();
-  const drawer = page.getByRole("dialog");
-  await expect(drawer.getByRole("combobox", { name: "月份", exact: true })).toHaveCount(0);
-  await expect(drawer.getByRole("combobox", { name: "住宅类型", exact: true })).toBeFocused();
-  await drawer.getByRole("button", { name: "完成" }).click();
+  await expect(page.locator(".section-heading .month-trigger")).toHaveCount(0);
   const heatmap = page.locator(".heatmap-chart");
   await heatmap.getByRole("button", { name: "二线", exact: true }).click();
   await heatmap.getByRole("button", { name: "近5年", exact: true }).click();
@@ -46,7 +43,7 @@ test("task navigation retains filters, supports history and mounts only the acti
   await expect(page.locator(".city-history-controls").getByRole("button", { name: "近3年", exact: true })).toHaveAttribute("aria-pressed", "true");
   await nav.getByRole("link", { name: "月度概览" }).click();
   await expect(page.locator(".city-matrix-cell")).toHaveCount(31);
-  await expect(page.getByRole("combobox", { name: "概览月份" })).toHaveValue("2026-07");
+  await expectMonth(page, "概览月份", "2026-07");
   expect(documentRequests).toBe(1);
   expect(shardRequests).toBe(1);
   expect(errors).toEqual([]);
@@ -70,16 +67,16 @@ test("navigation fits mobile, tablet and desktop without hiding the title or ove
         const content = document.querySelector(".section-heading")!.getBoundingClientRect();
         const title = document.querySelector(".app-title")!;
         const links = [...document.querySelectorAll(".task-navigation a")].map((link) => link.getBoundingClientRect());
-        const filter = document.querySelector(".filter-toggle")!.getBoundingClientRect();
+        const search = document.querySelector(".search-toggle")!.getBoundingClientRect();
         const titleBox = title.getBoundingClientRect();
         return {
           headerHeight: header.height,
-          titleToolCenterOffset: titleBox.top + titleBox.height / 2 - filter.top - filter.height / 2,
+          titleToolCenterOffset: titleBox.top + titleBox.height / 2 - search.top - search.height / 2,
           overflow: document.documentElement.scrollWidth - innerWidth,
           titleOverflow: title.scrollWidth - title.clientWidth,
           contentGap: content.top - header.bottom,
           links: links.map((link) => ({ top: link.top, bottom: link.bottom, width: link.width })),
-          filterBottom: filter.bottom,
+          searchBottom: search.bottom,
         };
       });
       expect(layout.overflow).toBeLessThanOrEqual(1);
@@ -90,7 +87,7 @@ test("navigation fits mobile, tablet and desktop without hiding the title or ove
       if (width < 768) {
         await expect(nav.getByRole("link").first()).toHaveCSS("font-size", "12px");
         expect(new Set(layout.links.map((link) => link.top)).size).toBe(1);
-        expect(layout.links[0]!.top).toBeGreaterThanOrEqual(layout.filterBottom);
+        expect(layout.links[0]!.top).toBeGreaterThanOrEqual(layout.searchBottom);
         expect(layout.links[0]!.bottom).toBe(900);
         expect(Math.max(...layout.links.map((link) => link.width)) - Math.min(...layout.links.map((link) => link.width))).toBeLessThan(1);
       }

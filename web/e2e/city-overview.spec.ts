@@ -1,3 +1,4 @@
+import { chooseMonth } from "./filters";
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import type { DatasetShard, Manifest } from "../src/types";
@@ -26,9 +27,7 @@ test("shows every city in equal-sized tier groups without a chart viewport", asy
   expect(await overview.locator(".city-matrix-grid").first().evaluate((grid) => getComputedStyle(grid).gridTemplateColumns.split(" ").length)).toBe(testInfo.project.name === "mobile" ? 4 : 12);
   await expect(overview.getByRole("button", { name: /^乌鲁木齐，/ })).toBeVisible();
   const before = await overview.locator(".city-matrix-cell > span").allTextContents();
-  await page.locator(".filter-toggle").click();
-  await page.locator(".filter-list label").nth(0).locator("select").selectOption("2026-07");
-  await page.getByRole("button", { name: "完成", exact: true }).click();
+  await chooseMonth(page, "概览月份", "2026-07");
   await expect(overview.locator(".city-matrix-cell > span")).toHaveText(before);
   await page.addStyleTag({ content: ".app-header, .scroll-jump { visibility: hidden !important; }" });
   await overview.screenshot({ path: `/tmp/house-matrix-${testInfo.project.name}.png` });

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import { datasetForSelection } from "../lib/data";
 import { citySnapshotPeriods, type DashboardState } from "../lib/dashboardState";
@@ -10,6 +10,7 @@ import { CitySnapshot } from "./CitySnapshot";
 import { CityHistoryControls } from "./CityHistoryControls";
 import { CityHistoryTable } from "./CityHistoryTable";
 import { FilterSelect } from "./FilterSelect";
+import { FilterFields, type FilterSelection } from "./FilterFields";
 import { MonthSelect } from "./MonthSelect";
 import { CityTrendChart } from "./charts/TrendCharts";
 import { IntervalIndexChart } from "./charts/IntervalIndexChart";
@@ -18,11 +19,13 @@ interface CityContentProps {
   manifest: Manifest;
   state: DashboardState;
   onChange: (changes: Partial<DashboardState>) => void;
+  onSelectionChange: (next: Partial<FilterSelection>) => void;
+  resetControl: ReactNode;
   onOpenSearch: () => void;
   focusRequest: number;
 }
 
-export default function CityContent({ manifest, state, onChange, onOpenSearch, focusRequest }: CityContentProps) {
+export default function CityContent({ manifest, state, onChange, onSelectionChange, resetControl, onOpenSearch, focusRequest }: CityContentProps) {
   const descriptor = manifest.datasets.find((dataset) => dataset.id === state.cityDatasetId)!;
   const mom = datasetForSelection(manifest, descriptor.houseType, descriptor.sizeBand, "环比")!;
   const data = useCityData(manifest, descriptor.sizeBand);
@@ -52,10 +55,12 @@ export default function CityContent({ manifest, state, onChange, onOpenSearch, f
   return <section ref={pageRef} className="dashboard-section city-data-page city-trend-anchor" data-section="cities" tabIndex={-1} aria-labelledby="city-page-title">
     <div className="section-heading city-page-heading">
       <h2 id="city-page-title"><button type="button" className="city-page-title" onClick={onOpenSearch} title="切换城市" aria-label={`切换城市，当前${city.name}`}>{city.name}<ChevronDown size={17} /></button></h2>
-      <div className="section-meta-row">
-        <span className="section-title-meta">{city.tier} · {descriptor.sizeBand === "全部" ? "全部面积" : formatSizeBand(descriptor.sizeBand)}</span>
-        <MonthSelect periods={periods} value={state.cityPeriod} onChange={onPeriodChange} label="当月表现月份" />
+      <div className="section-meta-row quick-filters" role="group" aria-label="快捷筛选">
+        <span className="section-title-meta">{city.tier}</span>
+        <FilterFields sizeOnly dimensions={manifest.dimensions} selection={descriptor} onSelectionChange={onSelectionChange} />
       </div>
+      <MonthSelect periods={periods} value={state.cityPeriod} onChange={onPeriodChange} label="当月表现月份" />
+      {resetControl}
     </div>
     <div className="section-content">
       <CitySnapshot manifest={manifest} city={city.name} period={state.cityPeriod} {...data}

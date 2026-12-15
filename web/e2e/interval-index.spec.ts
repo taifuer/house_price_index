@@ -1,3 +1,4 @@
+import { chooseMonth, expectMonth } from "./filters";
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import type { DatasetShard, Manifest } from "../src/types";
@@ -29,8 +30,8 @@ test("defaults to a five-year rebased MoM index without another data request", a
   const controls = page.locator(".city-history-controls");
   await expect(view.getByRole("heading", { name: "区间指数" })).toBeVisible();
   await expect(controls.locator(".city-tag-name")).toHaveText(["北京"]);
-  await expect(controls.getByLabel("起始月份")).toHaveValue(start);
-  await expect(controls.getByLabel("结束月份")).toHaveValue(end);
+  await expectMonth(page, "起始月份", start);
+  await expectMonth(page, "结束月份", end);
   await expect(view.getByRole("checkbox")).toHaveCount(0);
   await expect(view.locator(".interval-fill-note")).toHaveCount(0);
   await controls.getByRole("button", { name: "选择城市", exact: true }).click();
@@ -91,7 +92,7 @@ test("preserves city and dates across global metrics, housing filters, navigatio
   await expect(view.getByRole("checkbox")).toHaveCount(0);
   await expect(page).not.toHaveURL(/indexFill=/);
   await expect(controls.getByRole("button", { name: "移除广州", exact: true })).toHaveCount(0);
-  await controls.getByLabel("结束月份").selectOption("2025-08");
+  await chooseMonth(page, "结束月份", "2025-08");
   const endpoint = await expectedIndex("广州", "2021-08", "2025-08");
   await expect(view.getByTestId("interval-end-index")).toHaveText(endpoint.toFixed(1));
   await expect(page).toHaveURL(/city=/);
@@ -100,8 +101,8 @@ test("preserves city and dates across global metrics, housing filters, navigatio
   await page.reload();
   await expect(view.getByRole("checkbox")).toHaveCount(0);
   await expect(view.locator(".interval-estimate-marker")).toHaveCount(0);
-  await expect(controls.getByLabel("起始月份")).toHaveValue("2021-08");
-  await expect(controls.getByLabel("结束月份")).toHaveValue("2025-08");
+  await expectMonth(page, "起始月份", "2021-08");
+  await expectMonth(page, "结束月份", "2025-08");
   await expect(controls.locator(".city-tag-name")).toHaveText(["广州"]);
   for (const metric of ["同比", "累计平均同比"]) {
     await page.getByRole("combobox", { name: "走势指标", exact: true }).selectOption({ label: metric });
@@ -110,9 +111,7 @@ test("preserves city and dates across global metrics, housing filters, navigatio
     await expect(view.getByRole("checkbox")).toHaveCount(0);
   }
   await page.getByRole("combobox", { name: "城市历史住宅类型", exact: true }).selectOption({ label: "新建商品住宅" });
-  await page.locator(".filter-toggle").click();
-  await page.locator(".filter-list").getByRole("combobox", { name: "面积段", exact: true }).selectOption({ index: 1 });
-  await page.getByRole("button", { name: "完成", exact: true }).click();
+  await page.getByLabel("面积段", { exact: true }).selectOption("90m2及以下");
   await expect(view.locator(".interval-meta")).toContainText("新建商品住宅");
   await expect(view.locator(".interval-meta")).toContainText("90m²及以下");
   await expect(view.getByTestId("interval-end-index")).toHaveText((await expectedIndex("广州", "2021-08", "2025-08", "new-under-90-mom")).toFixed(1));
@@ -120,7 +119,7 @@ test("preserves city and dates across global metrics, housing filters, navigatio
   await expect(view).toHaveCount(0);
   await page.getByRole("navigation").getByRole("link", { name: "城市看板" }).click();
   await expect(controls.locator(".city-tag-name")).toHaveText(["广州"]);
-  await expect(controls.getByLabel("结束月份")).toHaveValue("2025-08");
+  await expectMonth(page, "结束月份", "2025-08");
   await expect(view.getByRole("checkbox")).toHaveCount(0);
 });
 
@@ -186,7 +185,7 @@ test("automatically fills gaps and lists every missing range with no mode contro
     expect((await title.boundingBox())!.height).toBe(20);
   }
   await view.screenshot({ path: `/tmp/house-interval-imputed-${testInfo.project.name}.png`, scale: "css" });
-  await controls.getByLabel("起始月份").selectOption("2026-08");
+  await chooseMonth(page, "起始月份", "2026-08");
   await expect(view.getByTestId("interval-end-index")).toHaveText("100.0");
   await expect(view.locator(".interval-estimate-marker")).toHaveCount(0);
   await expect(view.locator(".interval-fill-note")).toHaveCount(0);
@@ -211,7 +210,7 @@ test("fills absent calendar months and ignores obsolete strict-mode links", asyn
   await expect(view.getByTestId("interval-end-index")).toHaveText(endpoint.toFixed(1));
   await expect(view.getByRole("status")).toContainText("缺失 1 个月环比数据：2022年3月");
   await expect(view.locator(".chart-canvas svg")).toBeVisible();
-  await controls.getByLabel("起始月份").selectOption("2022-03");
+  await chooseMonth(page, "起始月份", "2022-03");
   await expect(view.locator(".chart-canvas svg")).toBeVisible();
   await expect(view.getByTestId("interval-end-index")).toHaveText((await expectedIndex("北京", "2022-03", "2026-08")).toFixed(1));
   await expect(view.locator(".interval-fill-note")).toHaveCount(0);
@@ -234,15 +233,17 @@ test("handles short intervals, same-month bounds and invalid shared selections",
   const view = page.locator(".interval-index-chart");
   const controls = page.locator(".city-history-controls");
   await expect(controls.locator(".city-tag-name")).toHaveText(["北京"]);
-  await expect(controls.getByLabel("起始月份")).toHaveValue(start);
-  await expect(controls.getByLabel("结束月份")).toHaveValue(end);
+  await expectMonth(page, "起始月份", start);
+  await expectMonth(page, "结束月份", end);
   await expect(view.getByRole("checkbox")).toHaveCount(0);
   await expect(page).not.toHaveURL(/indexFill=/);
-  await controls.getByLabel("起始月份").selectOption("2026-07");
-  await controls.getByLabel("结束月份").selectOption("2026-08");
+  await chooseMonth(page, "起始月份", "2026-07");
+  await chooseMonth(page, "结束月份", "2026-08");
   await expect(view.getByTestId("interval-end-index")).toHaveText((await expectedIndex("北京", "2026-07", "2026-08")).toFixed(1));
-  await expect(controls.getByLabel("结束月份").locator('option[value="2026-06"]')).toHaveJSProperty("disabled", true);
-  await controls.getByLabel("起始月份").selectOption("2026-08");
+  await controls.getByRole("button", { name: "结束月份" }).click();
+  await expect(page.getByRole("button", { name: "2026年6月", exact: true })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await chooseMonth(page, "起始月份", "2026-08");
   await expect(view.getByTestId("interval-end-index")).toHaveText("100.0");
   await expect(view.getByTestId("interval-change")).toHaveText("0.0%");
   await expect(view.locator(".chart-canvas svg")).toBeVisible();
@@ -270,7 +271,7 @@ test("keeps controls, endpoint labels and chart within desktop and mobile widths
         expect(current.right <= next.left || next.right <= current.left || current.bottom <= next.top || next.bottom <= current.top).toBe(true);
       }
     }
-    for (const select of await view.getByRole("combobox").all()) {
+    for (const select of await view.locator("select, .month-trigger").all()) {
       const box = (await select.boundingBox())!;
       expect(box.x).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width).toBeLessThanOrEqual(width);
@@ -323,7 +324,7 @@ test("shares five cities and stable colors between both historical charts", asyn
   await view.screenshot({ path: `/tmp/house-interval-multi-${testInfo.project.name}.png`, scale: "css" });
   await page.reload();
   await expect(picker.locator(".city-tag-name")).toHaveText(["北京", "广州", "深圳", "杭州", "南京"]);
-  await controls.getByLabel("结束月份").selectOption("2025-08");
+  await chooseMonth(page, "结束月份", "2025-08");
   await page.getByRole("combobox", { name: "走势指标", exact: true }).selectOption({ label: "同比" });
   for (const city of ["北京", "广州", "深圳", "杭州", "南京"]) {
     await expect(view.locator(`tr[data-city="${city}"]`).getByTestId("interval-end-index"))
@@ -410,7 +411,7 @@ test("groups identical gaps by city and deduplicates segmented tooltip rows and 
   if (mobile) await page.touchscreen.tap(updatedX, updatedY);
   else await page.mouse.move(updatedX, updatedY);
   await expect(tooltip.locator("tbody th")).toHaveText(["上海*", "广州*", "深圳"]);
-  await controls.getByLabel("起始月份").selectOption("2026-08");
+  await chooseMonth(page, "起始月份", "2026-08");
   await expect(view.getByTestId("interval-end-index")).toHaveText(["100.0", "100.0", "100.0", "100.0"]);
   await expect(view.locator(".interval-fill-note")).toHaveCount(0);
 });
@@ -452,34 +453,34 @@ test("rebases shortcut ranges on the selected end month and clears highlights fo
   await expect(shortcuts.getByRole("button", { name: "近5年", exact: true })).toHaveAttribute("aria-pressed", "true");
   for (const [label, start] of [["近3年", "2023-08"], ["近10年", "2016-08"], ["全部", first]]) {
     await shortcuts.getByRole("button", { name: label, exact: true }).click();
-    await expect(controls.getByLabel("起始月份")).toHaveValue(start!);
-    await expect(controls.getByLabel("结束月份")).toHaveValue("2026-08");
+    await expectMonth(page, "起始月份", start!);
+    await expectMonth(page, "结束月份", "2026-08");
     await expect(shortcuts.getByRole("button", { pressed: true })).toHaveText(label!);
     await expect(controls.locator(".city-tag-name")).toHaveText(["北京", "上海"]);
   }
-  await controls.getByLabel("起始月份").selectOption("2022-07");
+  await chooseMonth(page, "起始月份", "2022-07");
   await expect(shortcuts.getByRole("button", { pressed: true })).toHaveCount(0);
-  await controls.getByLabel("结束月份").selectOption("2025-08");
-  await expect(controls.getByLabel("起始月份")).toHaveValue("2022-07");
+  await chooseMonth(page, "结束月份", "2025-08");
+  await expectMonth(page, "起始月份", "2022-07");
   await shortcuts.getByRole("button", { name: "近3年", exact: true }).click();
-  await expect(controls.getByLabel("起始月份")).toHaveValue("2022-08");
-  await expect(controls.getByLabel("结束月份")).toHaveValue("2025-08");
+  await expectMonth(page, "起始月份", "2022-08");
+  await expectMonth(page, "结束月份", "2025-08");
   for (const city of ["北京", "上海"]) {
     await expect(view.locator(`tr[data-city="${city}"]`).getByTestId("interval-end-index"))
       .toHaveText((await expectedIndex(city, "2022-08", "2025-08")).toFixed(1));
   }
   await page.reload();
   await expect(shortcuts.getByRole("button", { pressed: true })).toHaveText("近3年");
-  await expect(controls.getByLabel("起始月份")).toHaveValue("2022-08");
-  await expect(controls.getByLabel("结束月份")).toHaveValue("2025-08");
+  await expectMonth(page, "起始月份", "2022-08");
+  await expectMonth(page, "结束月份", "2025-08");
   await expect(controls.locator(".city-tag-name")).toHaveText(["北京", "上海"]);
   await expect(page.locator(".city-history-controls").getByRole("button", { name: "近3年", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await controls.getByLabel("起始月份").selectOption(first);
-  await controls.getByLabel("结束月份").selectOption(first);
+  await chooseMonth(page, "起始月份", first);
+  await chooseMonth(page, "结束月份", first);
   for (const label of ["近3年", "近5年", "近10年", "全部"]) {
     await shortcuts.getByRole("button", { name: label, exact: true }).click();
-    await expect(controls.getByLabel("起始月份")).toHaveValue(first);
-    await expect(controls.getByLabel("结束月份")).toHaveValue(first);
+    await expectMonth(page, "起始月份", first);
+    await expectMonth(page, "结束月份", first);
     await expect(shortcuts.getByRole("button", { pressed: true })).toHaveText("全部");
     await expect(view.getByTestId("interval-end-index")).toHaveText(["100.0", "100.0"]);
   }

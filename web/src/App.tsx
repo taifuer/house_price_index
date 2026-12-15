@@ -2,8 +2,10 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState }
 
 import { AppHeader } from "./components/AppHeader";
 import { CitySearch } from "./components/CitySearch";
-import { FilterDrawer } from "./components/FilterDrawer";
-import type { FilterSelection } from "./components/FilterDrawer";
+import { RotateCcw } from "lucide-react";
+import { DataNotes } from "./components/DataNotes";
+import { FilterFields, type FilterSelection } from "./components/FilterFields";
+import { MonthSelect } from "./components/MonthSelect";
 import { ScrollJump } from "./components/ScrollJump";
 import { DataRetry } from "./components/DataRetry";
 import { datasetForSelection, loadManifest, loadShard } from "./lib/data";
@@ -33,7 +35,6 @@ function Dashboard({ manifest }: { manifest: Manifest }) {
   const [loadedShard, setLoadedShard] = useState<LoadedShard | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [filterOpen, setFilterOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [focusCityRequest, setFocusCityRequest] = useState(0);
   const scrollPositions = useRef(new Map<string, number>());
@@ -65,7 +66,6 @@ function Dashboard({ manifest }: { manifest: Manifest }) {
     const restore = () => {
       scrollPositions.current.set(activeScrollKey.current, window.scrollY);
       setState(readDashboardState(manifest, window.location.search));
-      setFilterOpen(false);
       setSearchOpen(false);
     };
     window.addEventListener("popstate", restore);
@@ -124,13 +124,6 @@ function Dashboard({ manifest }: { manifest: Manifest }) {
     setState(next);
   };
 
-  const selection: FilterSelection = {
-    period: section === "cities" ? state.cityPeriod : period,
-    houseType: filterDescriptor.houseType,
-    sizeBand: filterDescriptor.sizeBand,
-    metric: filterDescriptor.metric,
-  };
-
   const updateSelection = (next: Partial<FilterSelection>) => {
     if (section === "cities") {
       const sizeBand = next.sizeBand ?? cityDescriptor.sizeBand;
@@ -150,23 +143,25 @@ function Dashboard({ manifest }: { manifest: Manifest }) {
   };
 
   const defaultPeriod = defaultDataset.periods.at(-1)!;
-  const activeFilterCount = (section === "cities" ? [
-    cityDescriptor.sizeBand !== defaultDataset.sizeBand,
-  ] : [
-    section === "overview" && period !== defaultPeriod,
-    descriptor.houseType !== defaultDataset.houseType,
-    descriptor.sizeBand !== defaultDataset.sizeBand,
-    descriptor.metric !== defaultDataset.metric,
-  ]).filter(Boolean).length;
+  const hasFilters = section === "cities"
+    ? cityDescriptor.sizeBand !== defaultDataset.sizeBand || state.cityPeriod !== defaultPeriod
+    : descriptor.id !== defaultDataset.id || (section === "overview" && period !== defaultPeriod);
   const resetFilters = () => {
     if (section === "cities") {
-      const target = datasetForSelection(manifest, cityDescriptor.houseType, defaultDataset.sizeBand, cityDescriptor.metric)!;
-      const periods = citySnapshotPeriods(manifest, target.sizeBand);
-      updateState({ cityDatasetId: target.id, cityPeriod: periods.includes(state.cityPeriod) ? state.cityPeriod : periods.at(-1)! });
+      updateSelection({ sizeBand: defaultDataset.sizeBand, period: defaultPeriod });
       return;
     }
     updateState({ datasetId: defaultDataset.id, period: section === "overview" || !defaultDataset.periods.includes(period) ? defaultPeriod : period });
   };
+  const resetControl = hasFilters && (
+    <button type="button" className="icon-button filter-reset" title="恢复默认筛选" aria-label="恢复默认筛选"
+      onClick={(event) => {
+        event.currentTarget.closest(".section-heading")?.querySelector("select")?.focus({ preventScroll: true });
+        resetFilters();
+      }}>
+      <RotateCcw size={16} />
+    </button>
+  );
 
   const shard = loadedShard?.id === descriptor.id ? loadedShard.data : null;
   const openCity = (city: string, context: Partial<DashboardState> = {}) => {
@@ -176,27 +171,13 @@ function Dashboard({ manifest }: { manifest: Manifest }) {
     window.scrollTo({ top: 0, behavior: "instant" });
     setFocusCityRequest((value) => value + 1);
   };
-  const openSearch = () => { setFilterOpen(false); setSearchOpen(true); };
+  const openSearch = () => setSearchOpen(true);
 
   return (
-    <div className={`app-shell${filterOpen || searchOpen ? " has-overlay" : ""}`}>
+    <div className={`app-shell${searchOpen ? " has-overlay" : ""}`}>
       <CitySearch cities={manifest.cities} open={searchOpen} onClose={() => setSearchOpen(false)} onSelect={openCity} />
-      <FilterDrawer
-        manifest={manifest}
-        dataset={filterDescriptor}
-        selection={selection}
-        open={filterOpen}
-        showPeriod={section === "overview"}
-        section={section}
-        onClose={() => setFilterOpen(false)}
-        onReset={resetFilters}
-        onSelectionChange={updateSelection}
-      />
       <AppHeader
         title="全国 70 城房价指数"
-        filterOpen={filterOpen}
-        activeFilterCount={activeFilterCount}
-        onToggleFilter={() => setFilterOpen((value) => !value)}
         section={section}
         sectionHref={sectionHref}
         onSectionChange={navigate}
@@ -208,9 +189,18 @@ function Dashboard({ manifest }: { manifest: Manifest }) {
         {section === "cities" ? (
           <Suspense fallback={<div className="content-loader"><span /><span /><span /></div>}>
             <CityContent manifest={manifest} state={state} onChange={updateState} onOpenSearch={openSearch}
-              focusRequest={focusCityRequest} />
+              onSelectionChange={updateSelection} resetControl={resetControl} focusRequest={focusCityRequest} />
           </Suspense>
-        ) : <>
+        ) : <section className="dashboard-section" aria-labelledby="dashboard-section-title" data-section={section}>
+          <div className="section-heading">
+            <h2 id="dashboard-section-title" className="section-title">{section === "overview" ? "价格概览" : "价格趋势"}</h2>
+            <div className="section-meta-row quick-filters" role="group" aria-label="快捷筛选">
+              <FilterFields dimensions={manifest.dimensions} selection={descriptor} onSelectionChange={updateSelection} />
+            </div>
+            {section === "overview" && <MonthSelect label="概览月份" periods={descriptor.periods} value={period}
+              coverage={descriptor.periodCoverage} total={manifest.cities.length} onChange={(period) => updateSelection({ period })} />}
+            {resetControl}
+          </div>
           {loadError && <DataRetry message={loadError} onRetry={() => setAttempt((value) => value + 1)} />}
           {!shard && !loadError && <div className="content-loader"><span /><span /><span /></div>}
           {shard && (
@@ -220,7 +210,6 @@ function Dashboard({ manifest }: { manifest: Manifest }) {
               descriptor={descriptor}
               shard={shard}
               period={period}
-              onPeriodChange={(period) => updateState({ period })}
               section={section}
               onViewCity={(city) => openCity(city, { cityDatasetId: descriptor.id, cityPeriod: period })}
               overviewTier={state.overviewTier}
@@ -236,20 +225,26 @@ function Dashboard({ manifest }: { manifest: Manifest }) {
             />
           </Suspense>
           )}
-        </>}
+        </section>}
       </main>
       <ScrollJump />
       <footer id="app-footer" className="app-footer">
         <span className="footer-copyright">
-          © {CURRENT_YEAR}{" "}
-          <a href="https://github.com/taifuer/house_price_index" target="_blank" rel="noreferrer">House Price Index</a>
+          <span>© {CURRENT_YEAR} <a href="/">House Price Index</a></span>
+          <a className="footer-github" href="https://github.com/taifuer/house_price_index" target="_blank"
+            rel="noopener noreferrer" aria-label="GitHub 开源仓库" title="GitHub 开源仓库">
+            <img src="/github.svg" width="16" height="16" alt="" />
+          </a>
         </span>
         <span className="footer-separator" aria-hidden="true">·</span>
-        <span className="footer-source">
-          {"数据来源于 "}
-          <a href="https://www.stats.gov.cn/" target="_blank" rel="noreferrer">国家统计局</a>
-          ，以官方发布为准
-        </span>
+        <div className="footer-attribution">
+          <span className="footer-source">
+            {"数据来源于 "}
+            <a href="https://www.stats.gov.cn/" target="_blank" rel="noreferrer">国家统计局</a>
+            ，以官方发布为准
+          </span>
+          <DataNotes manifest={manifest} dataset={filterDescriptor} />
+        </div>
       </footer>
     </div>
   );

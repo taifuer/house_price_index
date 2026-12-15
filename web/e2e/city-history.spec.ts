@@ -1,3 +1,4 @@
+import { chooseMonth, expectFilters, expectMonth } from "./filters";
 import { expect, test } from "@playwright/test";
 import { formatPct } from "../src/lib/format";
 import type { DatasetShard, Manifest } from "../src/types";
@@ -47,8 +48,8 @@ test("shared controls update both charts and historical rows without changing na
   await page.goto("/?section=cities&city=杭州&view=resale-all-yoy&period=2026-07");
   const controls = page.getByRole("group", { name: "城市历史筛选", exact: true });
   await controls.getByRole("combobox", { name: "城市历史住宅类型" }).selectOption("新建商品住宅");
-  await controls.getByLabel("起始月份").selectOption("2025-12");
-  await controls.getByLabel("结束月份").selectOption("2026-07");
+  await chooseMonth(page, "起始月份", "2025-12");
+  await chooseMonth(page, "结束月份", "2026-07");
   await expect(page.locator(".city-history-table table")).toHaveAttribute("aria-label", "杭州新建商品住宅历史明细");
   await expect(page.locator(".city-history-table tbody tr")).toHaveCount(8);
   for (const chart of await page.locator(".city-data-page .chart-canvas").all()) {
@@ -60,11 +61,11 @@ test("shared controls update both charts and historical rows without changing na
   await expect(page.getByTestId("interval-end-index")).toHaveText(before);
   await expect(page.locator(".city-history-table thead th")).toHaveCount(4);
   await page.reload();
-  await expect(controls.getByLabel("结束月份")).toHaveValue("2026-07");
+  await expectMonth(page, "结束月份", "2026-07");
   await expect(controls.getByRole("combobox", { name: "城市历史住宅类型" })).toHaveValue("新建商品住宅");
   await page.getByRole("navigation").getByRole("link", { name: "月度概览" }).click();
-  await expect(page.locator(".section-title-meta")).toHaveText("二手住宅 · 同比");
-  await expect(page.getByRole("combobox", { name: "概览月份" })).toHaveValue("2026-07");
+  await expectFilters(page, "二手住宅", "同比");
+  await expectMonth(page, "概览月份", "2026-07");
 });
 
 test("chart click or tap and table selection inspect one month without rebasing or jumping", async ({ page }, testInfo) => {
@@ -80,17 +81,17 @@ test("chart click or tap and table selection inspect one month without rebasing 
   const y = box.y + box.height / 2;
   if (testInfo.project.name === "mobile") await page.touchscreen.tap(x, y);
   else await page.mouse.click(x, y);
-  await expect(page.getByRole("combobox", { name: "当月表现月份" })).toHaveValue("2026-04");
+  await expectMonth(page, "当月表现月份", "2026-04");
   await expect(page.locator('.city-history-table tr[data-period="2026-04"]')).toHaveClass("is-selected");
   await expect(page.locator(".city-trend-chart .chart-canvas")).toHaveAttribute("data-selected-period", "2026-04");
   expect(Math.abs(await page.evaluate(() => scrollY) - beforeScroll)).toBeLessThanOrEqual(2);
   const tableButton = page.getByRole("button", { name: "查看2026-01当月表现" });
   await tableButton.click();
-  await expect(page.getByRole("combobox", { name: "当月表现月份" })).toHaveValue("2026-01");
+  await expectMonth(page, "当月表现月份", "2026-01");
   await expect(chart).toHaveAttribute("data-selected-period", "2026-01");
   await expect(page.getByTestId("interval-end-index")).toHaveText(endpoint);
-  await expect(page.getByLabel("起始月份", { exact: true })).toHaveValue("2025-12");
-  await expect(page.getByLabel("结束月份", { exact: true })).toHaveValue("2026-08");
+  await expectMonth(page, "起始月份", "2025-12");
+  await expectMonth(page, "结束月份", "2026-08");
 });
 
 test("history distinguishes failed and missing data from flat-filled interval estimates", async ({ page }) => {
@@ -121,10 +122,9 @@ test("bottom navigation reserves space for footer and scroll jump and yields to 
   const jumpBox = (await page.getByRole("button", { name: "回到顶部" }).boundingBox())!;
   expect(footerBox.y + footerBox.height).toBeLessThanOrEqual(navBox.y + 1);
   expect(jumpBox.y + jumpBox.height).toBeLessThan(footerBox.y);
-  await page.locator(".filter-toggle").click();
-  await expect(page.locator(".task-navigation")).toBeHidden();
-  await expect(page.getByRole("dialog", { name: "城市看板筛选" })).toBeVisible();
-  await page.getByRole("button", { name: "完成", exact: true }).click();
+  await footer.getByRole("button", { name: "数据说明" }).click();
+  await expect(page.getByRole("dialog", { name: "数据说明" })).toBeVisible();
+  await page.getByRole("button", { name: "关闭数据说明" }).click();
   await expect(nav).toBeVisible();
   await page.locator(".search-toggle").click();
   await expect(page.locator(".task-navigation")).toBeHidden();
@@ -162,7 +162,7 @@ test("hover links monthly tooltips without persisting selection and leaves no st
   const tooltip = interval.locator("div").filter({ hasText: "相对起点" }).last();
   await expect(tooltip).toBeVisible();
   await expect(tooltip).toContainText("2026年4月");
-  await expect(page.getByRole("combobox", { name: "当月表现月份" })).toHaveValue("2026-08");
+  await expectMonth(page, "当月表现月份", "2026-08");
   await page.mouse.move(box.x - 4, box.y);
   await expect(tooltip).toBeHidden();
 });
@@ -172,7 +172,7 @@ test("touch scrolling over a chart does not select a month", async ({ page }, te
   await page.goto("/?section=cities");
   const chart = page.locator(".city-trend-chart .chart-canvas");
   await expect(chart.locator("svg")).toBeVisible();
-  const selectedPeriod = await page.getByRole("combobox", { name: "当月表现月份" }).inputValue();
+  const selectedPeriod = (await page.getByRole("button", { name: "当月表现月份" }).getAttribute("value"))!;
   await chart.scrollIntoViewIfNeeded();
   const box = (await chart.boundingBox())!;
   const session = await page.context().newCDPSession(page);
@@ -183,7 +183,7 @@ test("touch scrolling over a chart does not select a month", async ({ page }, te
     await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y - offset }] });
   }
   await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-  await expect(page.getByRole("combobox", { name: "当月表现月份" })).toHaveValue(selectedPeriod);
+  await expectMonth(page, "当月表现月份", selectedPeriod);
   await expect(chart).toHaveAttribute("data-selected-period", selectedPeriod);
   await session.detach();
 });

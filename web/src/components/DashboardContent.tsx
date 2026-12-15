@@ -1,5 +1,4 @@
 import { lazy, Suspense, useMemo } from "react";
-import { MonthSelect } from "./MonthSelect";
 
 import { cityDataForPeriod } from "../lib/data";
 import { formatMetric, formatPeriod, formatSizeBand } from "../lib/format";
@@ -25,7 +24,6 @@ interface DashboardContentProps {
   descriptor: DatasetDescriptor;
   shard: DatasetShard;
   period: string;
-  onPeriodChange: (period: string) => void;
   section: DashboardSection;
   onViewCity: (city: string) => void;
   overviewTier: TierFilter;
@@ -45,7 +43,6 @@ export default function DashboardContent({
   descriptor,
   shard,
   period,
-  onPeriodChange,
   section,
   onViewCity,
   overviewTier,
@@ -72,17 +69,8 @@ export default function DashboardContent({
   const filePrefix = `${formatPeriod(period)}-${descriptor.houseType}-${sizeBand}-${metric}`;
   const comparisonFilePrefix = `${formatPeriod(period)}-${descriptor.houseType}-${sizeBand}`;
   const historyFilePrefix = `${descriptor.houseType}-${sizeBand}-${metric}`;
-  const title = section === "overview" ? "价格概览" : "价格趋势";
 
   return (
-    <section className="dashboard-section" aria-labelledby="dashboard-section-title" data-section={section}>
-      <div className="section-heading">
-        <h2 id="dashboard-section-title" className="section-title">{title}</h2>
-        <div className="section-meta-row">
-          <span className="section-title-meta">{trendMeta}</span>
-          {section === "overview" && <MonthSelect periods={descriptor.periods} value={period} onChange={onPeriodChange} label="概览月份" />}
-        </div>
-      </div>
       <div className="section-content">
         {section === "overview" && (
           <>
@@ -145,6 +133,5 @@ export default function DashboardContent({
         )}
 
       </div>
-    </section>
   );
 }
