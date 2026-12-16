@@ -48,6 +48,11 @@ export default function CityContent({ manifest, state, onChange, onSelectionChan
     if (target) onChange({ cityDatasetId: target.id });
   };
   const onPeriodChange = (cityPeriod: string) => onChange({ cityPeriod });
+  const viewHistoryMonth = (month: string) => {
+    onPeriodChange(month);
+    pageRef.current?.focus({ preventScroll: true });
+    window.scrollTo({ top: 0 });
+  };
   const metricControl = <FilterSelect variant="compact" aria-label="走势指标" value={descriptor.metric} onChange={(event) => updateSeries(descriptor.houseType, event.target.value)}>
     {manifest.dimensions.metrics.map((metric) => <option key={metric} value={metric}>{formatMetric(metric)}</option>)}
   </FilterSelect>;
@@ -72,15 +77,16 @@ export default function CityContent({ manifest, state, onChange, onSelectionChan
           filePrefix={`${descriptor.houseType}-${formatSizeBand(descriptor.sizeBand)}-${formatMetric(descriptor.metric)}`}
           subtitle={`${descriptor.houseType} · ${descriptor.sizeBand === "全部" ? "全部面积" : formatSizeBand(descriptor.sizeBand)} · ${formatMetric(descriptor.metric)}`}
           selection={selection} cityColors={colors} period={state.cityPeriod} onPeriodChange={onPeriodChange} selectionControls={metricControl} />
-          : <div className="chart-block city-trend-chart"><div className="chart-heading-row"><h3>走势对比</h3>{metricControl}</div>
+          : <div className="chart-block city-trend-chart">
+            <div className="chart-heading-row export-chart-heading city-trend-heading"><h3>走势对比</h3>{metricControl}</div>
             {data.failures.includes(descriptor.id) ? <p className="data-error" role="alert">走势数据加载失败</p>
               : <div className="content-loader analysis-loader" aria-label="走势加载中"><span /><span /><span /></div>}
           </div>}
       </div>
       <IntervalIndexChart manifest={manifest} descriptor={mom} shard={data.loaded[mom.id]} failed={data.failures.includes(mom.id)}
         selection={selection} cityColors={colors} period={state.cityPeriod} onPeriodChange={onPeriodChange} />
-      <CityHistoryTable manifest={manifest} city={city.name} houseType={descriptor.houseType} {...data}
-        start={selection.start} end={selection.end} period={state.cityPeriod} onPeriodChange={onPeriodChange} />
+      <CityHistoryTable manifest={manifest} city={city.name} descriptor={descriptor} {...data}
+        start={selection.start} end={selection.end} period={state.cityPeriod} onViewMonth={viewHistoryMonth} />
     </div>
   </section>;
 }

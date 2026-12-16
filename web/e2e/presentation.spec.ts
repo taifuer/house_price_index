@@ -57,7 +57,7 @@ test("dropdowns use consistent typography with one shared historical toolbar", a
     }));
     expect(styles).toHaveLength(3);
     for (const style of styles) expect(style).toEqual(styles[0]);
-    expect(styles[0]!.slice(0, 2)).toEqual(["13px", "400"]);
+    expect(styles[0]!.slice(0, 2)).toEqual(["13px", "500"]);
     expect(styles[0]![3]).toBe("44px");
     await expect(page.locator(".filter-select-inline.month-select .month-trigger")).toHaveCSS("height", "40px");
     await expect(page.locator(".filter-select-compact select")).toHaveCSS("height", "40px");
@@ -74,9 +74,7 @@ test("dropdowns use consistent typography with one shared historical toolbar", a
     expect(heading.y).toBeGreaterThanOrEqual(controls.y + controls.height);
     expect(Math.abs(controls.x - heading.x)).toBeLessThanOrEqual(1);
     await expect(page.locator(".app-main .city-picker")).toHaveCount(1);
-    const area = page.getByLabel("面积段", { exact: true });
-    await expect(area).toHaveCSS("font-size", "13px");
-    await expect(area).toHaveCSS("height", "40px");
+    await expect(page.getByLabel("面积段", { exact: true })).toHaveCSS("height", "40px");
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
     if (width === 390 || width === 1440) {
       await page.screenshot({ path: `/tmp/house-refined-city-${width}-${testInfo.project.name}.png`, fullPage: true });
@@ -86,7 +84,7 @@ test("dropdowns use consistent typography with one shared historical toolbar", a
 
 test("all task views share compact and field control sizes at narrow and desktop widths", async ({ page }) => {
   await page.goto("/");
-  for (const width of [320, 390, 768, 1440]) {
+  for (const width of [320, 360, 390, 768, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     for (const [section, count] of [["月度概览", 1], ["历史趋势", 4], ["城市看板", 1]] as const) {
       await page.getByRole("navigation").getByRole("link", { name: section, exact: true }).click();
@@ -104,14 +102,28 @@ test("all task views share compact and field control sizes at narrow and desktop
         button.scrollWidth > button.clientWidth + 1 || button.scrollHeight > button.clientHeight + 1,
       ).map((button) => button.textContent));
       expect(clippedLabels).toEqual([]);
-      const controlFonts = await page.locator(".app-main .segmented button, .app-main .filter-select :is(select, .month-trigger)").evaluateAll((elements) =>
-        elements.map((element) => ({
-          size: getComputedStyle(element).fontSize, lineHeight: getComputedStyle(element).lineHeight,
-          headingMonth: element.matches(".section-heading .month-trigger"),
-        })),
+      const quick = page.getByRole("group", { name: "快捷筛选" });
+      const labels = await quick.getByRole("combobox").evaluateAll((items) => items.map((item) => item.getAttribute("aria-label")));
+      expect(labels).toEqual(section === "城市看板" ? ["面积段"] : ["住宅类型", "指标", "面积段"]);
+      const values = quick.locator(width < 768 ? ".filter-caption" : "select");
+      const quickFonts = await values.evaluateAll((items) => items.map((item) => {
+        const { fontWeight, fontSize } = getComputedStyle(item);
+        return { fontWeight, fontSize };
+      }));
+      expect(quickFonts.map((font) => font.fontWeight)).toEqual(section === "城市看板" ? ["500"] : ["600", "600", "500"]);
+      const quickSize = width < 340 ? "12px" : width < 375 ? "13px" : "14px";
+      for (const { fontSize } of quickFonts) expect(fontSize).toBe(quickSize);
+      const controlFonts = await page.locator(".app-main .segmented button, .app-main .month-trigger, .app-main select:not(.quick-filters select)").evaluateAll((elements) =>
+        elements.map((element) => {
+          const { fontSize, fontWeight, lineHeight } = getComputedStyle(element);
+          return { fontSize, fontWeight, lineHeight,
+            headingMonth: element.matches(".section-heading .month-trigger"),
+            inactive: element.matches(".segmented button:not(.is-active)") };
+        }),
       );
-      for (const { size, lineHeight, headingMonth } of controlFonts) {
-        expect(size).toBe(headingMonth && width < 768 ? "14px" : "13px");
+      for (const { fontSize, fontWeight, lineHeight, headingMonth, inactive } of controlFonts) {
+        expect(fontSize).toBe(headingMonth ? "14px" : "13px");
+        expect(fontWeight).toBe(headingMonth ? "600" : inactive ? "400" : "500");
         expect(lineHeight).toBe("20px");
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);

@@ -41,7 +41,7 @@ export function ScrollJump() {
       type="button"
       className={`scroll-jump${visible ? " is-visible" : ""}`}
       style={{ bottom }}
-      onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+      onClick={() => window.scrollTo({ top: 0 })}
       title="回到顶部"
       aria-label="回到顶部"
       aria-hidden={!visible}

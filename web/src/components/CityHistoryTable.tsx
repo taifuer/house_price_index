@@ -1,25 +1,27 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { historicalObservation } from "../lib/cityHistory";
-import { completeMonths, formatMetric, formatPct } from "../lib/format";
+import { completeMonths, formatMetric, formatPct, formatSizeBand } from "../lib/format";
 import type { DatasetDescriptor, DatasetShard, Manifest } from "../types";
 
 interface CityHistoryTableProps {
   manifest: Manifest;
   city: string;
-  houseType: string;
+  descriptor: DatasetDescriptor;
   descriptors: DatasetDescriptor[];
   loaded: Record<string, DatasetShard>;
   failures: string[];
   start: string;
   end: string;
   period: string;
-  onPeriodChange: (period: string) => void;
+  onViewMonth: (period: string) => void;
 }
 
 const PAGE_SIZE = 12;
 
-export function CityHistoryTable({ manifest, city, houseType, descriptors, loaded, failures, start, end, period, onPeriodChange }: CityHistoryTableProps) {
+export function CityHistoryTable({ manifest, city, descriptor, descriptors, loaded, failures, start, end, period, onViewMonth }: CityHistoryTableProps) {
+  const { houseType, sizeBand } = descriptor;
+  const scope = sizeBand === "全部" ? houseType : `${houseType} · ${formatSizeBand(sizeBand)}`;
   const periods = useMemo(() => completeMonths(start, end).reverse(), [start, end]);
   const [page, setPage] = useState(0);
   const pageCount = Math.max(1, Math.ceil(periods.length / PAGE_SIZE));
@@ -38,12 +40,15 @@ export function CityHistoryTable({ manifest, city, houseType, descriptors, loade
   return <section className="chart-block city-history-table" aria-labelledby="city-history-title" aria-busy={loading}>
     <div className="chart-heading-row history-table-heading">
       <h3 id="city-history-title">历史明细</h3>
-      <span className="interval-meta">{city} · {houseType}</span>
+      <span className="interval-meta">{city} · {scope}</span>
     </div>
-    <table aria-label={`${city}${houseType}历史明细`}>
+    <table aria-label={`${city}${scope}历史明细`}>
       <thead><tr><th scope="col">月份</th>{columns.map(({ metric }) => <th key={metric} scope="col">{formatMetric(metric)}</th>)}</tr></thead>
       <tbody>{periods.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE).map((month) => <tr key={month} data-period={month} className={month === period ? "is-selected" : undefined}>
-        <th scope="row"><button type="button" aria-label={`查看${month}当月表现`} aria-pressed={month === period} onClick={() => onPeriodChange(month)}>{month}</button></th>
+        <th scope="row">
+          <button type="button" title="查看当月表现" aria-label={`查看${month}当月表现`}
+            aria-current={month === period ? "true" : undefined} onClick={() => onViewMonth(month)}>{month}</button>
+        </th>
         {columns.map(({ metric, descriptor }) => {
           const cell = historicalObservation(descriptor, loaded, failures, cityIndex, month);
           return <td key={metric} className={cell.change == null ? "history-unavailable" : cell.change > 0 ? "change-up" : cell.change < 0 ? "change-down" : "change-flat"}

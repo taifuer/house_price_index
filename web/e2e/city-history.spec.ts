@@ -50,6 +50,7 @@ test("shared controls update both charts and historical rows without changing na
   await controls.getByRole("combobox", { name: "城市历史住宅类型" }).selectOption("新建商品住宅");
   await chooseMonth(page, "起始月份", "2025-12");
   await chooseMonth(page, "结束月份", "2026-07");
+  await expect(page.locator(".history-table-heading .interval-meta")).toHaveText("杭州 · 新建商品住宅");
   await expect(page.locator(".city-history-table table")).toHaveAttribute("aria-label", "杭州新建商品住宅历史明细");
   await expect(page.locator(".city-history-table tbody tr")).toHaveCount(8);
   for (const chart of await page.locator(".city-data-page .chart-canvas").all()) {
@@ -68,7 +69,7 @@ test("shared controls update both charts and historical rows without changing na
   await expectMonth(page, "概览月份", "2026-07");
 });
 
-test("chart click or tap and table selection inspect one month without rebasing or jumping", async ({ page }, testInfo) => {
+test("only history month buttons return to the snapshot without rebasing the charts", async ({ page }, testInfo) => {
   await page.goto("/?section=cities&city=北京&indexStart=2025-12&indexEnd=2026-08");
   const chart = page.locator(".interval-index-chart .chart-canvas");
   await expect(chart.locator("svg")).toBeVisible();
@@ -83,15 +84,46 @@ test("chart click or tap and table selection inspect one month without rebasing 
   else await page.mouse.click(x, y);
   await expectMonth(page, "当月表现月份", "2026-04");
   await expect(page.locator('.city-history-table tr[data-period="2026-04"]')).toHaveClass("is-selected");
+  await expect(page.locator(".city-history-table tr.is-selected th")).toHaveCSS("box-shadow", "none");
   await expect(page.locator(".city-trend-chart .chart-canvas")).toHaveAttribute("data-selected-period", "2026-04");
   expect(Math.abs(await page.evaluate(() => scrollY) - beforeScroll)).toBeLessThanOrEqual(2);
   const tableButton = page.getByRole("button", { name: "查看2026-01当月表现" });
-  await tableButton.click();
+  await tableButton.evaluate((button) => button.scrollIntoView({ block: "center", behavior: "instant" }));
+  const tableScroll = await page.evaluate(() => scrollY);
+  await page.locator('.city-history-table tr[data-period="2026-01"] td').first().click();
+  await expectMonth(page, "当月表现月份", "2026-04");
+  expect(await page.evaluate(() => scrollY)).toBe(tableScroll);
+  if (testInfo.project.name === "mobile") await tableButton.tap();
+  else await tableButton.click();
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+  await expect(page.locator(".city-trend-anchor")).toBeFocused();
+  await expect(page.locator(".city-snapshot-table")).toBeInViewport();
+  await expect(tableButton).toHaveAttribute("aria-current", "true");
   await expectMonth(page, "当月表现月份", "2026-01");
   await expect(chart).toHaveAttribute("data-selected-period", "2026-01");
   await expect(page.getByTestId("interval-end-index")).toHaveText(endpoint);
   await expectMonth(page, "起始月份", "2025-12");
   await expectMonth(page, "结束月份", "2026-08");
+});
+
+test("history scope sits beside the title and the current month works by keyboard", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/?section=cities&city=乌鲁木齐&cityDataset=new-under-90-mom&cityPeriod=2026-07");
+  const heading = page.locator(".history-table-heading");
+  const meta = heading.locator(".interval-meta");
+  await expect(meta).toHaveText("乌鲁木齐 · 新建商品住宅 · 90m²及以下");
+  const title = (await heading.getByRole("heading").boundingBox())!;
+  const scope = (await meta.boundingBox())!;
+  expect(Math.abs(scope.y + scope.height / 2 - title.y - title.height / 2)).toBeLessThan(2);
+  expect(scope.x - title.x - title.width).toBeGreaterThan(0);
+  expect(scope.x - title.x - title.width).toBeLessThanOrEqual(16);
+  const currentMonth = page.getByRole("button", { name: "查看2026-07当月表现" });
+  await currentMonth.focus();
+  await expect(currentMonth).toBeInViewport();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".city-trend-anchor")).toBeFocused();
+  await expect(page.locator(".city-snapshot-table")).toBeInViewport();
+  await expectMonth(page, "当月表现月份", "2026-07");
 });
 
 test("history distinguishes failed and missing data from flat-filled interval estimates", async ({ page }) => {
